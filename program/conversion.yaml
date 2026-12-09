@@ -1,0 +1,76 @@
+process: st28
+target_cell_patterns:
+  - "^inv$"
+  - "^xor[23]$"
+  - "^nand"
+  - "^and"
+  - "^nor"
+  - "^or"
+  - "^a[0-9]+.*o$"
+  - "^a[0-9]+.*oi$"
+  - "^o[0-9]+.*a$"
+  - "^o[0-9]+.*ai$"
+
+grid:
+  mode: pitch             # divisions はPARDS記号1単位あたりの分割数
+  gx_step: 1.0
+  gy_step: 0.5           # PARDSの半整数行（4.5など）も横配線の候補にする
+
+poly_contact:
+  fixed_row: 4.5           # 全ポリコンタクトの記号上のY座標
+  one_per_connection: true
+  anchor_policy: centroid  # centroid または first
+
+  # ゲート接点のマクロ(PLCONTV / _OFFSETL / _OFFSETR)は列中心から18nmずつ
+  # ずれる。従来は元GDSの位置でハード固定だった。真にすると、元の側が
+  # clearance_floor_nm を確保できないときだけ間隔の広い側へ移す。
+  # 元で足りているセルは動かさないので、忠実性は無料で維持される。
+  offset_for_clearance: true
+  clearance_floor_nm: 45
+
+wire_pruning:
+  remove_dead_ends: true
+  remove_pin_wires: true
+  pin_stub_max_grid: 2
+
+wire_simplification:
+  max_offset_nm: 20          # SKY130元配線の中心線で測る上下・左右の段差
+  min_segment_grid: 1
+  collinear_tolerance: 0.0
+
+routing:
+  min_wire_gap_grid: 0       # 記号上の中心線間隔の警告値
+  min_m1_gap_nm: 45         # 展開したST28での採用下限。未満でも短絡なしなら保存する
+  max_shift_grid: null      # null＝元SKY130のyを基準にした移動幅の上限を撤廃する
+                            #（SKY130は420nmピッチ、ST28は136nm。別技術の座標を
+                            #  探索範囲の上限にする根拠がない。4 に戻せば従来動作）
+  record_violations: true
+
+  # metal_y に無い行も中間チャネルの正規トラックとして使う。
+  # 5.5 はゲート接点(Y=4.5)のM1パッドから50nmで、45nm基準を満たす。
+  # 5.25 は25nm。15nm基準なら使える。3.5 は18nm。
+  extra_trunk_rows: [5.5, 5.25, 3.5]
+
+  # 行4・5を「全面禁止」から「別ネットのゲートパッドが近い列だけ禁止」に変える
+  column_aware_mid_rows: true
+
+  # 全ネットの幹の行を同時に解く。偽なら従来のネット単位の貪欲＋再試行
+  simultaneous_rows: true
+  row_search_nodes: 200000   # 同時解法の探索ノード上限
+  row_search_options: 64     # 1ネットあたりに残す行の組の数
+
+  # 元セルが2つの高さで配線しているネットを、何行離れていたら2本の幹として
+  # 残すか。従来は2行。1本にまとめると幹が長く伸びて他ネットの縦枝を塞ぐ。
+  # 既知良品では11%、短絡で落ちるセルでは28%のネットがまとめられている。
+  trunk_split_gap_rows: 1.0
+  trunk_split_min_columns: 3   # 分岐列が必要なので3が下限
+
+  # ゲート接点のオフセットを行割り当てと同時に解く。先にオフセットを決めると
+  # 接点は離れるが配線同士が近づく(ww が小さくなる)ので、同じ問題にする。
+  offset_in_row_solver: true
+  gate_offset_penalty: 0.25    # 元の側から動かすときの費用（同条件なら元を選ぶ）
+
+output:
+  slayout_dir: "./out/slayout"
+  sft_jsonl_path: "./out/sft_dataset.jsonl"
+  stats_json_path: "./out/conversion_stats.json"
